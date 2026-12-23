@@ -1,46 +1,45 @@
 name: Build APK
+
 on: [push, workflow_dispatch]
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-    - name: Unzip project
-      run: |
-        mkdir -p project
-        for z in *.zip; do unzip -q -o "$z" -d project; done
+      - name: Unzip project
+        run: |
+          mkdir -p project
+          unzip -q -o app.zip -d project
+          echo "=== لیست فایل‌ها ==="
+          find project -maxdepth 3
 
-    - name: Set up JDK 17
-      uses: actions/setup-java@v4
-      with:
-        distribution: temurin
-        java-version: 17
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
 
-    - name: Setup Android SDK
-      uses: android-actions/setup-android@v3
-
-    - name: Build Debug APK
-      run: |
-        cd project
-        DIR=$(find . -maxdepth 4 -name "settings.gradle*" -exec dirname {} \; | head -n 1)
-        if [ -n "$DIR" ]; then cd "$DIR"; fi
-        sed -i '/debugConfig/d' app/build.gradle.kts 2>/dev/null || true
-        touch .env
-        if [ -f "gradlew" ]; then
+      - name: Build APK
+        run: |
+          set -e
+          ROOT=$(find project -maxdepth 4 -name "gradlew" -exec dirname {} \; | head -n 1)
+          if [ -z "$ROOT" ]; then
+            echo "gradlew پیدا نشد!"
+            find project -maxdepth 5
+            exit 1
+          fi
+          cd "$ROOT"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          touch .env
+          sed -i 's/.*signingConfigs.getByName("debugConfig").*//g' app/build.gradle.kts || true
+          sed -i 's/.*signingConfig = .*/ /g' app/build.gradle.kts || true
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-        else
-          gradle assembleDebug --no-daemon
-        fi
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
-    - name: Collect APK
-      run: |
-        mkdir -p apks
-        find project -name "*.apk" -exec cp {} apks/ \;
-
-    - name: Upload APK
-      uses: actions/upload-artifact@v4
-      with:
-        name: app-debug-apk
-        path: apks/*.apk
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: project/**/build/outputs/apk/debug/*.apk
